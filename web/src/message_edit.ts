@@ -184,11 +184,6 @@ export function is_message_editable_ignoring_permissions(message: Message): bool
         return false;
     }
 
-    // Messages where we're currently locally echoing an edit not yet acknowledged
-    // by the server.
-    if (currently_echoing_messages.has(message.id)) {
-        return false;
-    }
     return true;
 }
 
@@ -326,6 +321,17 @@ export function stream_and_topic_exist_in_edit_history(
     }
 
     return false;
+}
+
+function clear_saving_previous_changes_state($row: JQuery): void {
+    hide_message_edit_spinner($row);
+    const $message_edit_save_container = $row.find(".message_edit_save_container");
+    $message_edit_save_container.removeClass("saving-previous-changes");
+    const save_is_disabled =
+        $message_edit_save_container.hasClass("message-too-long-for-edit") ||
+        $message_edit_save_container.hasClass("message-edit-time-limit-expired");
+    $row.find("button.message_edit_save").prop("disabled", save_is_disabled);
+    $message_edit_save_container.toggleClass("disabled-message-edit-save", save_is_disabled);
 }
 
 export function hide_message_edit_spinner($row: JQuery): void {
@@ -663,6 +669,13 @@ function edit_message($row: JQuery, raw_content: string): void {
 
     $form.on("input", () => {
         compose_validate.check_overflow_text($row);
+        if (currently_echoing_messages.has(message.id)) {
+            $row.find("button.message_edit_save").prop("disabled", true);
+            $row.find(".message_edit_save_container").addClass(
+                "saving-previous-changes disabled-message-edit-save",
+            );
+            show_message_edit_spinner($row, true);
+        }
     });
 
     $form
@@ -757,6 +770,13 @@ function edit_message($row: JQuery, raw_content: string): void {
             $message_edit_content.val(contents);
         }
         compose_validate.check_overflow_text($row);
+        if (currently_echoing_messages.has(message.id)) {
+            $row.find("button.message_edit_save").prop("disabled", true);
+            $row.find(".message_edit_save_container").addClass(
+                "saving-previous-changes disabled-message-edit-save",
+            );
+            show_message_edit_spinner($row, true);
+        }
     }
 }
 
@@ -1402,6 +1422,10 @@ export async function save_message_row_edit($row: JQuery): Promise<void> {
             if (edit_locally_echoed) {
                 delete message.local_edit_timestamp;
                 currently_echoing_messages.delete(message_id);
+                if (currently_editing_messages.has(message_id)) {
+                    const $current_row = message_lists.current.get_row(message_id);
+                    clear_saving_previous_changes_state($current_row);
+                }
             }
 
             // Ordinarily, in a code path like this, we'd make
@@ -1450,9 +1474,11 @@ export async function save_message_row_edit($row: JQuery): Promise<void> {
 
             if (echo_data !== undefined) {
                 $row = message_lists.current.get_row(message_id);
-                if (!currently_editing_messages.has(message_id)) {
+                pre_edit_raw_content.set(message_id, echo_data.orig_raw_content);
+                if (currently_editing_messages.has(message_id)) {
+                    clear_saving_previous_changes_state($row);
+                } else {
                     // Return to the message editing open UI state with the edited content.
-                    pre_edit_raw_content.set(message_id, echo_data.orig_raw_content);
                     start_edit_maintaining_scroll($row, echo_data.raw_content);
                 }
             }
