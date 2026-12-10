@@ -264,7 +264,7 @@ function count_users_by_role(user_ids: number[]): Record<number, number> {
 
     for (const user_id of user_ids) {
         const user = people.get_by_user_id(user_id);
-        const role_code = user.role;
+        const role_code = people.is_new_member(user) ? people.NEW_MEMBER_ROLE_CODE : user.role;
 
         role_counts[role_code] = (role_counts[role_code] ?? 0) + 1;
     }
@@ -274,13 +274,31 @@ function count_users_by_role(user_ids: number[]): Record<number, number> {
 
 function get_roles_with_counts(user_ids: number[]): dropdown_widget.Option[] {
     const role_counts = count_users_by_role(user_ids);
-    return [
-        {
-            unique_id: 0,
-            name: $t({defaultMessage: "All roles ({count})"}, {count: user_ids.length}),
-        },
-        ...Object.values(settings_config.user_role_values)
-            .map((user_role_value) => ({
+    const has_waiting_period = realm.realm_waiting_period_threshold > 0;
+    const role_options: dropdown_widget.Option[] = [];
+    for (const user_role_value of Object.values(settings_config.user_role_values).toReversed()) {
+        if (
+            has_waiting_period &&
+            user_role_value.code === settings_config.user_role_values.member.code
+        ) {
+            role_options.push(
+                {
+                    unique_id: user_role_value.code,
+                    name: $t(
+                        {defaultMessage: "Full member ({count})"},
+                        {count: role_counts[user_role_value.code] ?? 0},
+                    ),
+                },
+                {
+                    unique_id: people.NEW_MEMBER_ROLE_CODE,
+                    name: $t(
+                        {defaultMessage: "New member ({count})"},
+                        {count: role_counts[people.NEW_MEMBER_ROLE_CODE] ?? 0},
+                    ),
+                },
+            );
+        } else {
+            role_options.push({
                 unique_id: user_role_value.code,
                 name: $t(
                     // This translation is a noop except for RTL languages
@@ -290,8 +308,15 @@ function get_roles_with_counts(user_ids: number[]): dropdown_widget.Option[] {
                         count: role_counts[user_role_value.code] ?? 0,
                     },
                 ),
-            }))
-            .toReversed(),
+            });
+        }
+    }
+    return [
+        {
+            unique_id: 0,
+            name: $t({defaultMessage: "All roles ({count})"}, {count: user_ids.length}),
+        },
+        ...role_options,
     ];
 }
 
@@ -415,9 +440,18 @@ function human_info(person: User): {
     img_src: string;
     last_active_date: string;
 } {
+    let user_role_text = people.get_user_type(person.user_id);
+    if (
+        realm.realm_waiting_period_threshold > 0 &&
+        person.role === settings_config.user_role_values.member.code
+    ) {
+        user_role_text = people.is_new_member(person)
+            ? $t({defaultMessage: "New member"})
+            : $t({defaultMessage: "Full member"});
+    }
     return {
         is_bot: false,
-        user_role_text: people.get_user_type(person.user_id),
+        user_role_text,
         is_active: people.is_person_active(person.user_id),
         user_id: person.user_id,
         full_name: person.full_name,

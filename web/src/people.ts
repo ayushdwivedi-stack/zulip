@@ -1612,11 +1612,36 @@ export function matches_user_settings_search(person: User, value: string): boole
     return safe_lower(person.full_name).includes(value) || safe_lower(email).includes(value);
 }
 
+export const NEW_MEMBER_ROLE_CODE = 450;
+
+export function is_new_member(person: User): boolean {
+    if (
+        realm.realm_waiting_period_threshold === 0 ||
+        person.role !== settings_config.user_role_values.member.code
+    ) {
+        return false;
+    }
+    const date_joined_ms = Date.parse(person.date_joined);
+    if (Number.isNaN(date_joined_ms)) {
+        return false;
+    }
+    const days_since_joined = (Date.now() - date_joined_ms) / (1000 * 60 * 60 * 24);
+    return days_since_joined < realm.realm_waiting_period_threshold;
+}
+
 function matches_user_settings_role(person: User, role_code: number): boolean {
-    if (role_code === 0 || role_code === person.role) {
+    if (role_code === 0) {
         return true;
     }
-    return false;
+    if (realm.realm_waiting_period_threshold > 0) {
+        if (role_code === NEW_MEMBER_ROLE_CODE) {
+            return is_new_member(person);
+        }
+        if (role_code === settings_config.user_role_values.member.code) {
+            return person.role === role_code && !is_new_member(person);
+        }
+    }
+    return role_code === person.role;
 }
 
 type SettingsUsersFilterQuery = {
